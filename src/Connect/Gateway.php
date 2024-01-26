@@ -51,7 +51,7 @@ class Gateway extends WC_Payment_Gateway_CC
 
 		add_action('woocommerce_update_options_payment_gateways_' . $this->id, [$this, 'process_admin_options']);
         add_action('woocommerce_thankyou_' . $this->id, [$this, 'addThankyouInstructions']);
-        add_action('wp_enqueue_scripts', [$this, 'addStyles']);
+        add_action('wp_enqueue_styles', [$this, 'addStyles']);
         add_action('wp_enqueue_scripts', [$this, 'addScripts']);
         add_action('admin_enqueue_scripts', [$this, 'addAdminStyles']);
         add_action('admin_enqueue_scripts', [$this, 'addAdminScripts']);
@@ -65,6 +65,7 @@ class Gateway extends WC_Payment_Gateway_CC
         $fields[] = include WC_PAGSEGURO_CONNECT_BASE_DIR.'/admin/views/settings/boleto-fields.php';
         $fields[] = include WC_PAGSEGURO_CONNECT_BASE_DIR.'/admin/views/settings/pix-fields.php';
         $fields[] = include WC_PAGSEGURO_CONNECT_BASE_DIR.'/admin/views/settings/cc-fields.php';
+        $fields[] = include WC_PAGSEGURO_CONNECT_BASE_DIR.'/admin/views/settings/recurring-fields.php';
         $this->form_fields = array_merge(...$fields);
 
 		parent::init_settings();
@@ -82,12 +83,13 @@ class Gateway extends WC_Payment_Gateway_CC
     /**
      * Updates a transaction from the order's json information
      *
-     * @param $order WC_Order
+     * @param $order      WC_Order
      * @param $order_data array
      *
      * @return void
+     * @throws Exception
      */
-    protected static function updateTransaction(WC_Order $order, array $order_data): void
+    public static function updateTransaction(WC_Order $order, array $order_data): void
     {
         $charge = $order_data['charges'][0] ?? [];
         $status = $charge['status'] ?? '';
@@ -148,9 +150,50 @@ class Gateway extends WC_Payment_Gateway_CC
             default:
                 $order->delete_meta_data('pagbank_status');
         }
+
+        if ($order->get_meta('_pagbank_recurring_initial')) {
+            $recurring = new Recurring();
+            try {
+                $recurring->processInitialResponse($order);
+            } catch (Exception $e) {
+                Functions::log(
+                    'Erro ao processar resposta inicial da assinatura: '.$e->getMessage(),
+                    'error',
+                    $e->getTrace()
+                );
+            }
+        }
+
+        //region Update subscription status accordingly
+        if ($order->get_meta('_pagbank_is_recurring')) {
+            $recurring = new Recurring();
+            $recurringHelper = new \RM_PagBank\Helpers\Recurring();
+            $shouldBeStatus = $recurringHelper->getStatusFromOrder($order);
+            $subscription = $recurring->getSubscriptionFromOrder($order->get_parent_id('edit'));
+            $parentOrder = wc_get_order($order->get_parent_id('edit'));
+            $frequency = $parentOrder->get_meta('_recurring_frequency');
+            $cycle = (int)$parentOrder->get_meta('_recurring_cycle');
+            if ( ! $subscription instanceof \stdClass) {
+                return;
+            }
+            
+            if ($subscription->status != $shouldBeStatus) {
+                $recurring->updateSubscription($subscription, [
+                    'status' => $shouldBeStatus,
+                ]);
+            }
+            
+            if ($shouldBeStatus == 'ACTIVE') {
+                $recurring->updateSubscription($subscription, [
+                    'next_bill_at' => $recurringHelper->calculateNextBillingDate(
+                        $frequency,
+                        $cycle
+                    )->format('Y-m-d H:i:s')
+                ]);
+            }
+        }
     }
-
-
+    
     public function admin_options() {
         $suffix = defined( 'SCRIPT_DEBUG' ) && SCRIPT_DEBUG ? '' : '.min';
 
@@ -167,7 +210,7 @@ class Gateway extends WC_Payment_Gateway_CC
      * @return string|void
      */
     public function get_admin_fields($section){
-        $available_sections = array('general', 'pix', 'cc', 'boleto');
+        $available_sections = array('general', 'pix', 'cc', 'boleto', 'recurring');
         if (!in_array($section, $available_sections)) {
             return;
         }
@@ -181,6 +224,28 @@ class Gateway extends WC_Payment_Gateway_CC
             .'</table>'; // WPCS: XSS ok.
     }
 
+    /**
+     * Validates the eligibility of the key used in the recurring feature
+     * Note: attempting to modify this behavior will not make the plugin work in your favor
+     *
+     * @param $key
+     * @param $recurring_enabled
+     *
+     * @return string
+     * @noinspection PhpUnused
+     * @noinspection PhpUnusedParameterInspection
+     */
+    public function validate_recurring_enabled_field($key, $recurring_enabled): string
+    {
+        $connect_key = $this->get_option('connect_key');
+        if (substr($connect_key, 0, 9) == 'CONPSFLEX' && $recurring_enabled) {
+            WC_Admin_Settings::add_message(__('A recorrência foi desativada pois'
+                .' a Connect Key informada usa taxas personalizadas.', 'pagbank-connect'));
+            return 'no';
+        }
+        
+        return $recurring_enabled ? 'yes' : 'no';
+    }
 	/**
 	 * Validates the inputed connect key and save additional information like public key and sandbox mode
 	 *
@@ -195,6 +260,7 @@ class Gateway extends WC_Payment_Gateway_CC
     {
         $api = new Api();
         $api->setConnectKey($connect_key);
+        
         try {
             $ret = $api->post('ws/public-keys', ['type' => 'card']);
             if (isset($ret['public_key'])) {
@@ -304,7 +370,7 @@ class Gateway extends WC_Payment_Gateway_CC
 	 * Add css files for checkout and success page
 	 * @return void
 	 */
-	public function addStyles(){
+	public static function addStyles(){
         //thank you page
         if (is_checkout() && !empty(is_wc_endpoint_url('order-received'))) {
             wp_enqueue_style(
@@ -313,12 +379,27 @@ class Gateway extends WC_Payment_Gateway_CC
             );
         }
 
-        if ( is_checkout() ) {
+        if ( is_checkout() && Params::getConfig('enabled') == 'yes' ) {
             wp_enqueue_style(
                 'pagseguro-connect-checkout',
                 plugins_url('public/css/checkout.css', WC_PAGSEGURO_CONNECT_PLUGIN_FILE)
             );
         }
+    }
+    
+    public static function addStylesWoo($styles)
+    {
+        if ( Recurring::isRecurringEndpoint() )
+        {
+           $styles['rm-pagbank-recurring'] = [
+               'src'     => plugins_url('public/css/recurring.css', WC_PAGSEGURO_CONNECT_PLUGIN_FILE),
+               'deps'    => [],
+               'version' => WC_PAGSEGURO_CONNECT_VERSION,
+               'media'   => 'all',
+               'has_rtl' => false,
+           ];
+        }
+        return $styles;
     }
 
 	/**
@@ -450,6 +531,11 @@ class Gateway extends WC_Payment_Gateway_CC
         //sanitize $_POST['ps_connect_method']
         $payment_method = filter_input(INPUT_POST, 'ps_connect_method', FILTER_SANITIZE_STRING);
 
+        $recurringHelper = new \RM_PagBank\Helpers\Recurring();
+        if ($recurringHelper->isCartRecurring()) {
+            $order->add_meta_data('_pagbank_recurring_initial', true);
+        }
+        
         // region Add note if customer changed payment method
         if ($order->get_meta('pagbank_payment_method')) {
             $current_method = $payment_method == 'cc' ? 'credit_card' : $payment_method;
@@ -518,6 +604,7 @@ class Gateway extends WC_Payment_Gateway_CC
         try {
             $api = new Api();
             $resp = $api->post('ws/orders', $params);
+
             if (isset($resp['error_messages'])) {
                 throw new \RM_PagBank\Connect\Exception($resp['error_messages'], 40000);
             }
@@ -584,6 +671,10 @@ class Gateway extends WC_Payment_Gateway_CC
         }
         if (!empty($method)) {
             $method->getThankyouInstructions($order_id);
+        }
+        if ($order->get_meta('_pagbank_recurring_initial')) {
+            $recurring = new Recurring();
+            $recurring->getThankyouInstructions($order);
         }
     }
 

@@ -2,6 +2,7 @@
 
 namespace RM_PagBank\Connect\Payments;
 
+use RM_PagBank\Connect\Recurring;
 use RM_PagBank\Helpers\Api;
 use RM_PagBank\Helpers\Params;
 use RM_PagBank\Object\Address;

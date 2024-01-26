@@ -3,6 +3,7 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 /** @var Gateway $this */
 
 use RM_PagBank\Connect\Gateway;
+use RM_PagBank\Helpers\Params;
 use RM_PagBank\Helpers\Api;
 
 $available_methods = ['cc', 'pix', 'boleto'];
@@ -18,6 +19,9 @@ for ($x=0, $c=count($available_methods), $first = true; $x < $c; $x++){
 }
 unset($x, $c, $first);
 
+$pixEnabled = Params::isPaymentMethodEnabled('pix');
+$boletoEnabled = Params::isPaymentMethodEnabled('boleto');
+
 $apiHelper = new Api();
 $isCcEnabledAndHealthy = $apiHelper->isCcEnabledAndHealthy();
 ?>
@@ -27,12 +31,12 @@ $isCcEnabledAndHealthy = $apiHelper->isCcEnabledAndHealthy();
 			<img src="<?php echo esc_url(plugins_url('public/images/cc.svg', WC_PAGSEGURO_CONNECT_PLUGIN_FILE))?>" alt="<?php echo esc_attr($this->get_option('cc_title'));?>" title="<?php echo esc_attr($this->get_option('cc_title'));?>"/>
 		</button>
     <?php endif;?>
-    <?php if ($this->get_option('pix_enabled') === 'yes'):?>
+    <?php if ($pixEnabled):?>
         <button type="button" class="ps-button <?php echo isset($active['pix']) ? 'active' : ''?>" id="btn-pagseguro-pix">
 			<img src="<?php echo esc_url(plugins_url('public/images/pix.svg', WC_PAGSEGURO_CONNECT_PLUGIN_FILE))?>" alt="<?php echo esc_attr($this->get_option('pix_title'));?>" title="<?php echo esc_attr($this->get_option('pix_title'));?>"/>
 		</button>
     <?php endif;?>
-    <?php if ($this->get_option('boleto_enabled') === 'yes'):?>
+    <?php if ($boletoEnabled):?>
         <button type="button" class="ps-button <?php echo isset($active['boleto']) ? 'active' : ''?>" id="btn-pagseguro-boleto">
 			<img src="<?php echo esc_url(plugins_url('public/images/boleto.svg', WC_PAGSEGURO_CONNECT_PLUGIN_FILE))?>" alt="<?php echo esc_attr($this->get_option('boleto_title'));?>" title="<?php echo esc_attr($this->get_option('boleto_title'));?>"/>
 		</button>
@@ -46,14 +50,14 @@ $isCcEnabledAndHealthy = $apiHelper->isCcEnabledAndHealthy();
     </fieldset>
 <?php endif;?>
 
-<?php if ($this->get_option('pix_enabled') === 'yes'):?>
+<?php if ($pixEnabled):?>
     <fieldset id="ps-connect-payment-pix" class="ps_connect_method" style="<?php esc_attr_e($style['pix'], 'pagbank-connect');?>" <?php echo !isset($active['pix']) ? 'disabled' : '';  ?>>
         <input type="hidden" name="ps_connect_method" value="pix"/>
         <?php require 'payments/pix.php'; ?>
     </fieldset>
 <?php endif;?>
 
-<?php if ($this->get_option('boleto_enabled') === 'yes'):?>
+<?php if ($boletoEnabled):?>
     <fieldset id="ps-connect-payment-boleto" class="ps_connect_method" style="<?php esc_attr_e($style['boleto'], 'pagbank-connect');?>" <?php echo !isset($active['boleto']) ? 'disabled' : '';  ?>>
         <input type="hidden" name="ps_connect_method" value="boleto"/>
         <?php require 'payments/boleto.php'; ?>

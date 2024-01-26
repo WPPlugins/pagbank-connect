@@ -477,6 +477,9 @@ jQuery(document.body).on('init_checkout', ()=>{
     jQuery(document).on('keyup change paste', '#rm-pagbank-card-cvc', (e)=>{
        window.ps_cc_has_changed = true;
     });
+    jQuery(document).on('input change paste', '#rm-pagbank-card-holder-name', (e)=>{
+        jQuery(e.target).val(jQuery(e.target).val().toUpperCase());
+    });
 });
 
 jQuery(document.body).on('update_installments', ()=>{

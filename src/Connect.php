@@ -4,6 +4,7 @@ namespace RM_PagBank;
 
 use Exception;
 use RM_PagBank\Connect\Gateway;
+use RM_PagBank\Connect\MenuPagBank;
 use RM_PagBank\Connect\Payments\CreditCard;
 use RM_PagBank\Helpers\Api;
 use RM_PagBank\Helpers\Functions;
@@ -17,16 +18,7 @@ use RM_PagBank\Helpers\Params;
  */
 class Connect
 {
-
     public const DOMAIN = 'rm-pagbank';
-
-    /**
-     * @return void
-     */
-    public function __construct()
-    {
-
-    }
 
     public static function init()
     {
@@ -50,7 +42,13 @@ class Connect
 
         // Payment method title used
         add_filter('woocommerce_gateway_title', [__CLASS__, 'getMethodTitle'], 10, 2);
-
+        
+        self::addPagBankMenu();
+        
+        if (Params::getConfig('recurring_enabled')){
+            $recurring = new Connect\Recurring();
+            $recurring->init();
+        }
     }
 
     /**
@@ -173,5 +171,57 @@ class Connect
         }
 
         return $title;
+    }
+    
+    public static function activate()
+    {
+        global $wpdb;
+        $recurringTable = $wpdb->prefix . 'pagbank_recurring';
+        
+        $sql = "CREATE TABLE $recurringTable 
+                (
+                    id               int auto_increment primary key,
+                    initial_order_id int           not null comment 'Order that generated the subscription profiler',
+                    recurring_amount float(8, 2)   not null comment 'Amount to be charged regularly',
+                    status           varchar(100)  not null comment 'Current subscription status (ACTIVE, PAUSED, SUSPENDED, CANCELED)',
+                    recurring_type   varchar(15)   not null comment 'Daily, Weekly, Monthly, Yearly ',
+                    recurring_cycle  int default 1 not null comment 'Type multiplier',
+                    created_at       datetime      null,
+                    updated_at       datetime      null,
+                    paused_at        datetime      null,
+                    canceled_at      datetime      null,
+                    suspended_at     datetime      null,
+                    canceled_reason  text          null,
+                    suspended_reason text          null,
+                    next_bill_at     datetime      not null,
+                    payment_info     text          null comment 'Payment details for the subscription',
+                    CONSTRAINT wp_pagbank_recurring_unique_order_id
+                        unique (initial_order_id)
+                )
+                    comment 'Recurring profiles information for PagBank Subscribers';";
+        
+        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+        dbDelta($sql);
+        add_option('pagbank_db_version', '4.0');
+    }
+    
+    public static function uninstall()
+    {
+        global $wpdb;
+        $recurringTable = $wpdb->prefix . 'pagbank_recurring';
+        $wpdb->query("DROP TABLE IF EXISTS $recurringTable");
+    }
+    
+    public static function deactivate()
+    {
+        $timestamp = wp_next_scheduled('rm_pagbank_cron_process_recurring_payments');
+        wp_unschedule_event($timestamp, 'rm_pagbank_cron_process_recurring_payments');
+    }
+
+    private static function addPagBankMenu()
+    {
+        add_action('admin_menu', [MenuPagBank::class, 'addPagBankMenu']);
+        add_action('admin_menu', [MenuPagBank::class, 'addPagBankSubmenuItems']);
+        add_action('admin_enqueue_scripts', [MenuPagBank::class, 'adminPagesStyle']);
     }
 }
