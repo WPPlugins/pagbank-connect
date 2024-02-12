@@ -26,7 +26,7 @@ class SubscriptionDetails extends WP_List_Table
 
         $this->screen->render_screen_reader_content( 'heading_list' );
         ?>
-        <table class="wp-list-table <?php echo implode( ' ', $this->get_table_classes() ); ?>">
+        <table class="wp-list-table <?php echo esc_attr(implode(' ', $this->get_table_classes())); ?>">
             <?php $this->print_table_description(); ?>
             <thead>
             <tr>
@@ -35,12 +35,11 @@ class SubscriptionDetails extends WP_List_Table
             </thead>
 
             <tbody id="the-list"
-                <?php
-                if ( $singular ) {
-                    echo " data-wp-lists='list:$singular'";
+                <?php if ($singular) {?> 
+                    data-wp-lists="list:<?php echo esc_attr($singular) ?>"
+                    <?php
                 }
-                ?>
-            >
+                ?>>
             <?php $this->display_rows_or_placeholder(); ?>
             </tbody>
         </table>
