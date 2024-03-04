@@ -1,11 +1,11 @@
 === PagSeguro / PagBank Connect ===
 Contributors: martins56
-Tags: woocommerce, pagseguro, payment, pagbank, pix, boleto, visa, mastercard, cartão de crédito
+Tags: pagseguro,pagbank,pix,cartão de crédito,recorrência
 Donate link: https://github.com/sponsors/r-martins
 Requires at least: 4.0
 Tested up to: 6.4
 Requires PHP: 7.4
-Stable tag: 4.4.4
+Stable tag: 4.5.0
 License: GPLv3
 License URI: https://opensource.org/license/gpl-3-0/
 
@@ -38,7 +38,7 @@ Ao instalar e usar este plugin, você concorda com as [Regras de uso do PagBank]
 * Atualições automáticas de status de pedidos
 * Configure como quer exibir o nome da loja na fatura do cartão de crédito
 * Diversas [opções de configuração de endereço](https://pagsegurotransparente.zendesk.com/hc/pt-br/articles/20835022998029-Configura%C3%A7%C3%B5es-de-Endere%C3%A7o-de-Entrega)
-
+* Suporte a [High-Performance Order Storage (HPOS)](https://woo.com/document/high-performance-order-storage/): Este plugin é otimizado para ambientes com High-Performance Order Storage, garantindo um manuseio rápido e eficiente de seus pedidos WooCommerce.
 
 
 == Installation ==
@@ -136,6 +136,11 @@ O plugin é licenciado sob GPL v3. Você pode modificar e distribuir, contanto q
 Você deve fazer isso através de Pull Requests ao [repositório oficial no github](https://github.com/r-martins/PagBank-WooCommerce).
 
 == Changelog ==
+
+= 4.5.0 =
+* Adicionado suporte a HPOS (High-Performance Order Storage) para ambientes com este recurso ativado.
+* Correção de problemas relacionados aos campos de endereço quando HPOS está ativo.
+* Correção em erro 40002 quando o campo complemento de endereço não foi preenchido
 
 = 4.4.4 =
 * Correção: em alguns cenários, quando havia algum erro e o cliente tentava finalizar um pedido com cartão novamente, um erro 40002 em payment_method.card.encrypted era exibido
