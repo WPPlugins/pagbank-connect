@@ -33,6 +33,7 @@ class Connect
         add_action('woocommerce_api_rm_ps_notif', [__CLASS__, 'notification']);
         add_action('wp_ajax_get_cart_total', [CreditCard::class, 'getCartTotal']);
         add_action('wp_ajax_nopriv_get_cart_total', [CreditCard::class, 'getCartTotal']);
+        add_action('wp_ajax_ps_deactivate_feedback', [__CLASS__, 'deactivateFeedback']);
 
         // Load plugin files
         self::includes();
@@ -45,9 +46,23 @@ class Connect
         
         self::addPagBankMenu();
         
-        if (Params::getConfig('recurring_enabled')){
+        if (Params::getConfig('recurring_enabled')) {
             $recurring = new Connect\Recurring();
             $recurring->init();
+        }
+        
+        //if pix enabled
+        if (Params::getConfig('pix_enabled')) {
+            //region cron to cancel expired pix non-paid payments
+            add_action('rm_pagbank_cron_cancel_expired_pix', [__CLASS__, 'cancelExpiredPix']);
+            if (!wp_next_scheduled('rm_pagbank_cron_cancel_expired_pix')) {
+                wp_schedule_event(
+                    time(),
+                    'hourly',
+                    'rm_pagbank_cron_cancel_expired_pix'
+                );
+            }
+            //endregion
         }
     }
 
@@ -65,7 +80,6 @@ class Connect
      */
     public static function includes()
     {
-        
     }
 
     /**
@@ -85,6 +99,8 @@ class Connect
     {
         $plugin_links   = array();
         $plugin_links[] = '<a href="' . esc_url(admin_url('admin.php?page=wc-settings&tab=checkout&section=' . self::DOMAIN ) ) . '">' . __( 'Configurações', 'pagbank-connect' ) . '</a>';
+        $plugin_links[] = '<a href="' . esc_url( 'https://pagsegurotransparente.zendesk.com/hc/pt-br' ) . '" target="_blank">' . __( 'Documentação', 'pagbank-connect' ) . '</a>';
+        $plugin_links[] = '<a href="' . esc_url( 'https://pagsegurotransparente.zendesk.com/hc/pt-br/requests/new' ) . '" target="_blank">' . __( 'Suporte', 'pagbank-connect' ) . '</a>';
 
         return array_merge( $plugin_links, $links );
     }
@@ -216,6 +232,89 @@ class Connect
     {
         $timestamp = wp_next_scheduled('rm_pagbank_cron_process_recurring_payments');
         wp_unschedule_event($timestamp, 'rm_pagbank_cron_process_recurring_payments');
+    }
+
+    /**
+     * Process the feedback response from user when deactivating the plugin
+     * @return void
+     */
+    public static function deactivateFeedback()
+    {
+        if (!isset($_REQUEST['nonce']) || !wp_verify_nonce($_REQUEST['nonce'], 'pagbank_connect_send_feedback')) {
+            wp_send_json_error(
+                [
+                    'error' => __(
+                        'Chave de formulário inválida. '.'Recarregue a página e tente novamente.',
+                        'pagbank-connect'
+                    ),
+                ],
+                400
+            );
+        }
+        parse_str($_REQUEST['feedback'], $formData);
+        
+        if (isset($formData['selected-reason'])) {
+            $reason = $formData['selected-reason'];
+            $openTicket = $formData['autorizaContato'] ?? false;
+            $siteUrl = get_site_url();
+            
+            /** @var WP_User $currentUser */
+            $currentUser = wp_get_current_user();
+            $email = $currentUser->user_email;
+
+            $url = 'https://docs.google.com/forms/d/e/1FAIpQLSd4cTW1fWcFZwhJmoICTVc9--rEggj-aJMAqpxv6KFf9dIOjw/'
+                .'formResponse?&submit=Submit?usp=pp_url';
+
+            $params = http_build_query([
+                'entry.160403419' => $reason,
+                'entry.581422256' => $email,
+                'entry.1295704444' => $siteUrl,
+                'entry.715814172' => $openTicket ? 'Sim' : 'Não',
+                'entry.1095777573' => Params::getConfig('connect_key'),
+                'entry.16669314' => 'WooCommerce',
+                'entry.760515818' => WC()->version,
+                'entry.764056986' => WC_PAGSEGURO_CONNECT_VERSION,
+            ]);
+            $url .= '&' . $params;
+            wp_remote_get($url);
+        }
+    }
+    
+    public static function cancelExpiredPix()
+    {
+        //list all orders with pix payment method and status pending created longer than configured expiry time
+        $expiryMinutes = Params::getConfig('pix_expiry_minutes');
+        
+        $expiredDate = strtotime(gmdate('Y-m-d H:i:s')) - $expiryMinutes*60;
+
+        add_filter('woocommerce_get_wp_query_args', function ($wp_query_args, $query_vars) {
+            if (isset($query_vars['meta_query'])) {
+                $meta_query = $wp_query_args['meta_query'] ?? [];
+                $wp_query_args['meta_query'] = array_merge($meta_query, $query_vars['meta_query']);
+            }
+            return $wp_query_args;
+        }, 10, 2);
+        
+        $expiredOrders = wc_get_orders([
+            'limit' => -1,
+            'status' => 'pending',
+            'date_created' => '<' . $expiredDate,
+            'meta_query' => [
+                [
+                    'key' => 'pagbank_payment_method',
+                    'value' => 'pix',
+                    'compare' => '='
+                ]
+            ]
+        ]);
+
+        foreach ($expiredOrders as $order) {
+            //cancel order
+            $order->update_status(
+                'cancelled',
+                __('PagBank: Pix expirou e o pagamento não foi identificado.', 'pagbank-connect')
+            );
+        }
     }
 
     private static function addPagBankMenu()
