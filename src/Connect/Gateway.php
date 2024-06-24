@@ -113,6 +113,16 @@ class Gateway extends WC_Payment_Gateway_CC
         $order->add_meta_data('pagbank_payment_response', $payment_response, true);
         $order->add_meta_data('pagbank_status', $status, true);
 
+        if (isset($charge['payment_response']['reference'])) {
+            $order->add_meta_data('pagbank_nsu', $charge['payment_response']['reference']);
+        }
+
+        if (isset($charge['payment_response']['raw_data']['authorization_code'])) {
+            $order->add_meta_data('pagbank_authorization_code', $charge['payment_response']['raw_data']['authorization_code']);
+        }
+
+        $order->save_meta_data();
+
         do_action('pagbank_status_changed_to_' . strtolower($status), $order, $order_data);
 
 		// Add some additional information about the payment
@@ -807,6 +817,10 @@ class Gateway extends WC_Payment_Gateway_CC
         $order = wc_get_order($reference);
         if (!$order)
             wp_die('Pedido não encontrado', 404);
+
+        $order_pagbank_id = $order->get_meta('pagbank_order_id');
+        if ($order_pagbank_id != $id)
+            wp_die('ID do pedido não corresponde', 400);
 
         if ($hash != Api::getOrderHash($order))
             wp_die('Hash inválido', 403);
