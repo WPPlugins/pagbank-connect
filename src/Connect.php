@@ -44,11 +44,12 @@ class Connect
         add_action('woocommerce_after_add_to_cart_form', [CreditCard::class, 'getProductInstallments'], 25);
         add_shortcode('rm_pagbank_credit_card_installments', [CreditCard::class, 'getProductInstallments']);
         add_action('wp_loaded', [CreditCard::class, 'deleteInstallmentsTransientIfConfigHasChanged']);
-        add_action('load-woocommerce_page_wc-settings', [__CLASS__, 'redirectStandaloneConfigPage']);
+//        add_action('load-woocommerce_page_wc-settings', [__CLASS__, 'redirectStandaloneConfigPage']);
         add_action('wp_loaded', [__CLASS__, 'removeOtherPaymentMethodsWhenRecurring']);
         add_action('admin_notices', [__CLASS__, 'checkPixOrderKeys']);
         add_filter( 'woocommerce_rest_prepare_shop_order_object', [__CLASS__, 'addOrderMetaToApiResponse'], 10, 3 );
-        
+        add_action('woocommerce_admin_order_data_after_order_details', [__CLASS__, 'addPaymentInfoAdmin'], 10, 1);
+
         // Load plugin files
         self::includes();
 
@@ -57,16 +58,16 @@ class Connect
 
         // Payment method title used
         add_filter('woocommerce_gateway_title', [__CLASS__, 'getMethodTitle'], 10, 2);
-        
+
         self::addPagBankMenu();
-        
-        if (Params::getConfig('recurring_enabled')) {
+
+        if (Params::getRecurringConfig('recurring_enabled')) {
             $recurring = new Connect\Recurring();
             $recurring->init();
         }
-        
+
         //if pix enabled
-        if (Params::getConfig('pix_enabled')) {
+        if (Params::getPixConfig('enabled')) {
             //region cron to cancel expired pix non-paid payments
             add_action('rm_pagbank_cron_cancel_expired_pix', [__CLASS__, 'cancelExpiredPix']);
             if (!wp_next_scheduled('rm_pagbank_cron_cancel_expired_pix')) {
@@ -79,7 +80,7 @@ class Connect
             //endregion
         }
 
-        add_action('wp_ajax_pagbank_dismiss_pix_order_keys_notice', [Gateway::class, 'dismissPixOrderKeysNotice']);
+        add_action('wp_ajax_pagbank_dismiss_pix_order_keys_notice', [StandalonePix::class, 'dismissPixOrderKeysNotice']);
     }
 
     /**
@@ -109,26 +110,23 @@ class Connect
     {
         $section = sanitize_text_field($_GET['section'] ?? '');
         $isStandalone = Params::getConfig('standalone', 'yes') == 'yes';
-        
+
         if ($isStandalone
             && $section !== self::DOMAIN) {//plugin's config page (then its not standalone)
             $pix = new StandalonePix();
-            $pix->id = Connect::DOMAIN . '-pix';
             $gateways[] = $pix;
 
             $cc = new StandaloneCc();
-            $cc->id = Connect::DOMAIN . '-cc';
             $gateways[] = $cc;
 
             $boleto = new StandaloneBoleto();
-            $boleto->id = Connect::DOMAIN . '-boleto';
             $gateways[] = $boleto;
-            
+
             return $gateways;
         }
-        
+
         $gateways[] = new Gateway();
-        
+
         return $gateways;
     }
 
@@ -148,7 +146,7 @@ class Connect
      */
     public static function configInfo(): void
     {
-		$api = new Api();
+        $api = new Api();
         $settings = [
             'platform' => 'Wordpress',
             'module_version' =>[
@@ -158,30 +156,32 @@ class Connect
             'connect_key' => strlen(Params::getConfig('connect_key')) == 40 ? 'Good' : 'Wrong size',
             'standalone' => Params::getConfig('standalone'),
             'settings' => [
-				'enabled' => Params::getConfig('enabled'),
-				'cc_enabled' => Params::getConfig('cc_enabled'),
-				'pix_enabled' => Params::getConfig('pix_enabled'),
-				'boleto_enabled' => Params::getConfig('boleto_enabled'),
-				'public_key' => substr(Params::getConfig('public_key', 'null'), 0, 50) . '...',
-				'sandbox' => $api->getIsSandbox(),
-				'boleto' => [
-                    'enabled' => Params::getConfig('boleto_enabled'),
-                    'expiry_days' => Params::getConfig('boleto_expiry_days'),
+                'enabled' => Params::getConfig('enabled'),
+                'cc_enabled' => Params::getCcConfig('enabled'),
+                'pix_enabled' => Params::getPixConfig('enabled'),
+                'boleto_enabled' => Params::getBoletoConfig('enabled'),
+                'public_key' => substr(Params::getConfig('public_key', 'null'), 0, 50) . '...',
+                'sandbox' => $api->getIsSandbox(),
+                'boleto' => [
+                    'enabled' => Params::getBoletoConfig('enabled'),
+                    'expiry_days' => Params::getBoletoConfig('boleto_expiry_days'),
+                    'discount' => Params::getBoletoConfig('boleto_discount'),
                 ],
-				'pix' => [
-                    'enabled' => Params::getConfig('pix_enabled'),
-                    'expiry_minutes' => Params::getConfig('pix_expiry_minutes'),
+                'pix' => [
+                    'enabled' => Params::getPixConfig('enabled'),
+                    'expiry_minutes' => Params::getPixConfig('pix_expiry_minutes'),
+                    'discount' => Params::getPixConfig('pix_discount'),
                 ],
-				'cc' => [
-                    'enabled' => Params::getConfig('cc_enabled'),
-                    'enabled_installment' => Params::getConfig('cc_installment_product_page'),
-                    'installment_options' => Params::getConfig('cc_installment_options'),
-                    'installment_options_fixed' => Params::getConfig('cc_installment_options_fixed'),
-                    'installments_options_min_total' => Params::getConfig('cc_installments_options_min_total'),
-                    'installments_options_limit_installments' => Params::getConfig('cc_installments_options_limit_installments'),
-                    'installments_options_max_installments' => Params::getConfig('cc_installments_options_max_installments'),
-                    '3d_secure' => Params::getConfig('cc_3ds'),
-                    '3d_secure_allow_continue' => Params::getConfig('cc_3ds_allow_continue'),
+                'cc' => [
+                    'enabled' => Params::getCcConfig('enabled'),
+                    'enabled_installment' => Params::getCcConfig('cc_installment_product_page'),
+                    'installment_options' => Params::getCcConfig('cc_installment_options'),
+                    'installment_options_fixed' => Params::getCcConfig('cc_installment_options_fixed'),
+                    'installments_options_min_total' => Params::getCcConfig('cc_installments_options_min_total'),
+                    'installments_options_limit_installments' => Params::getCcConfig('cc_installments_options_limit_installments'),
+                    'installments_options_max_installments' => Params::getCcConfig('cc_installments_options_max_installments'),
+                    '3d_secure' => Params::getCcConfig('cc_3ds'),
+                    '3d_secure_allow_continue' => Params::getCcConfig('cc_3ds_allow_continue'),
                 ]
             ]
         ];
@@ -189,9 +189,9 @@ class Connect
         try{
             $api = new Api();
             $resp = $api->get('ws/public-keys/card');
-			if (isset($resp['public_key'])){
-				$resp['public_key'] = substr($resp['public_key'], 0, 50) . '...';
-			}
+            if (isset($resp['public_key'])){
+                $resp['public_key'] = substr($resp['public_key'], 0, 50) . '...';
+            }
             $settings['live_auth'] = $resp;
         }catch (Exception $e){
             $settings['live_auth'] = $e->getMessage();
@@ -227,12 +227,12 @@ class Connect
 
         return $title;
     }
-    
+
     public static function activate()
     {
         global $wpdb;
         $recurringTable = $wpdb->prefix . 'pagbank_recurring';
-        
+
         $sql = "CREATE TABLE $recurringTable 
                 (
                     id               int auto_increment,
@@ -253,7 +253,7 @@ class Connect
                     PRIMARY KEY  (id)
                 )
                     comment 'Recurring profiles information for PagBank Subscribers';";
-        
+
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         dbDelta($sql);
         add_option('pagbank_db_version', '4.0');
@@ -276,15 +276,140 @@ class Connect
             $wpdb->query($sql);
             update_option('pagbank_db_version', '4.12');
         }
+
+        if (version_compare($stored_version, '4.13', '<')) {
+            $settingsTable = $wpdb->prefix . 'options';
+            $settings = get_option('woocommerce_rm-pagbank_settings');
+
+            if (!$settings) {
+                update_option('pagbank_db_version', '4.13');
+                return;
+            }
+
+            $generalSettings = array();
+            $recurringSettings = array();
+            $ccSettings = array();
+            $pixSettings = array();
+            $boletoSettings = array();
+            foreach ($settings as $key => $setting) {
+                if (strpos($key,'cc_') !== false) {
+                    $ccSettings[$key] = $setting;
+                    continue;
+                }
+                if (strpos($key,'pix_') !== false) {
+                    $pixSettings[$key] = $setting;
+                    continue;
+                }
+                if (strpos($key,'boleto_') !== false) {
+                    $boletoSettings[$key] = $setting;
+                    continue;
+                }
+                if (strpos($key,'recurring_') !== false) {
+                    $recurringSettings[$key] = $setting;
+                    continue;
+                }
+
+                $generalSettings[$key] = $setting;
+            }
+
+            if (isset($ccSettings['cc_enabled'])) {
+                $ccSettings['enabled'] = $ccSettings['cc_enabled'];
+                unset($ccSettings['cc_enabled']);
+            }
+            if (isset($pixSettings['pix_enabled'])) {
+                $pixSettings['enabled'] = $pixSettings['pix_enabled'];
+                unset($pixSettings['pix_enabled']);
+            }
+            if (isset($boletoSettings['boleto_enabled'])) {
+                $boletoSettings['enabled'] = $boletoSettings['boleto_enabled'];
+                unset($boletoSettings['boleto_enabled']);
+            }
+
+            if (isset($ccSettings['cc_title'])) {
+                $ccSettings['title'] = $ccSettings['cc_title'];
+                unset($ccSettings['cc_title']);
+            }
+            if (isset($pixSettings['pix_title'])) {
+                $pixSettings['title'] = $pixSettings['pix_title'];
+                unset($pixSettings['pix_title']);
+            }
+            if (isset($boletoSettings['boleto_title'])) {
+                $boletoSettings['title'] = $boletoSettings['boleto_title'];
+                unset($boletoSettings['boleto_title']);
+            }
+
+            $generalSettings['standalone'] = 'yes';
+
+            if (isset($generalSettings['hide_id_unavailable'])) {
+                $generalSettings['hide_if_unavailable'] = $generalSettings['hide_id_unavailable'];
+            }
+
+            $generalSettings = serialize($generalSettings);
+            $ccSettings = serialize($ccSettings);
+            $pixSettings = serialize($pixSettings);
+            $boletoSettings = serialize($boletoSettings);
+
+            $wpdb->update(
+                $settingsTable,
+                ['option_value' => $generalSettings],
+                ['option_name' => 'woocommerce_rm-pagbank_settings']
+            );
+
+            if (get_option('woocommerce_rm-pagbank-cc_settings')) {
+                $wpdb->update(
+                    $settingsTable,
+                    ['option_value' => $ccSettings],
+                    ['option_name' => 'woocommerce_rm-pagbank-cc_settings']
+                );
+            } else {
+                $wpdb->insert(
+                    $settingsTable,
+                    ['option_name' => 'woocommerce_rm-pagbank-cc_settings', 'option_value' => $ccSettings]
+                );
+            }
+
+            if (get_option('woocommerce_rm-pagbank-pix_settings')) {
+                $wpdb->update(
+                    $settingsTable,
+                    ['option_value' => $pixSettings],
+                    ['option_name' => 'woocommerce_rm-pagbank-pix_settings']
+                );
+            } else {
+                $wpdb->insert(
+                    $settingsTable,
+                    ['option_name' => 'woocommerce_rm-pagbank-pix_settings', 'option_value' => $pixSettings]
+                );
+            }
+
+            if (get_option('woocommerce_rm-pagbank-boleto_settings')) {
+                $wpdb->update(
+                    $settingsTable,
+                    ['option_value' => $boletoSettings],
+                    ['option_name' => 'woocommerce_rm-pagbank-boleto_settings']
+                );
+            } else {
+                $wpdb->insert(
+                    $settingsTable,
+                    ['option_name' => 'woocommerce_rm-pagbank-boleto_settings', 'option_value' => $boletoSettings]
+                );
+            }
+
+            foreach ($recurringSettings as $key => $setting) {
+                $key = 'woocommerce_rm-pagbank-' . $key;
+                update_option($key, $setting);
+            }
+
+            update_option('pagbank_db_version', '4.13');
+        }
     }
-    
+
     public static function uninstall()
     {
         global $wpdb;
         $recurringTable = $wpdb->prefix . 'pagbank_recurring';
         $wpdb->query($wpdb->prepare("DROP TABLE IF EXISTS $recurringTable"));
     }
-    
+
     public static function deactivate()
     {
         $timestamp = wp_next_scheduled('rm_pagbank_cron_process_recurring_payments');
@@ -309,13 +434,13 @@ class Connect
             );
         }
         parse_str($_REQUEST['feedback'], $formData);
-        
+
         if (isset($formData['selected-reason']) || isset($formData['comment'])) {
             $reason = $formData['selected-reason'];
             $commment = $formData['comment'] ?? '';
             $openTicket = $formData['autorizaContato'] ?? false;
             $siteUrl = get_site_url();
-            
+
             /** @var WP_User $currentUser */
             $currentUser = wp_get_current_user();
             $email = $currentUser->user_email;
@@ -333,22 +458,22 @@ class Connect
                 'entry.760515818' => WC()->version,
                 'entry.764056986' => WC_PAGSEGURO_CONNECT_VERSION,
                 'entry.817525399' => $commment
-                
+
             ]);
             $url .= '&' . $params;
             wp_remote_get($url);
         }
     }
-    
+
     public static function cancelExpiredPix()
     {
         //list all orders with pix payment method and status pending created longer than configured expiry time
-        $expiryMinutes = Params::getConfig('pix_expiry_minutes');
-        
+        $expiryMinutes = Params::getPixConfig('pix_expiry_minutes');
+
         $expiredDate = strtotime(gmdate('Y-m-d H:i:s')) - $expiryMinutes*60;
 
         Functions::addMetaQueryFilter();
-        
+
         $expiredOrders = wc_get_orders([
             'limit' => -1,
             'status' => 'pending',
@@ -365,9 +490,9 @@ class Connect
         foreach ($expiredOrders as $order) {
             //cancel order
             $order->update_status(
-                'cancelled'                
+                'cancelled'
             );
-            
+
             //send cancelled order email to customer
             $order->add_order_note(
                 __('PagBank: O código PIX expirou e o pagamento não foi identificado. O pedido foi cancelado.', 'pagbank-connect'),
@@ -375,35 +500,35 @@ class Connect
             );
         }
     }
-    
-    public static function redirectStandaloneConfigPage()
-    {
-        global $pagenow;
-        if (isset($_GET['page']) && $_GET['page'] == 'wc-settings' && isset($_GET['tab']) && $_GET['tab'] == 'checkout'
-            && isset($_GET['section'])) {
-            switch ($_GET['section']) {
-                case 'rm-pagbank-cc':
-                    wp_redirect(
-                        admin_url('admin.php?page=wc-settings&tab=checkout&section=rm-pagbank#tab-credit-card')
-                    );
-                    break;
-                case 'rm-pagbank-pix':
-                    wp_redirect(admin_url('admin.php?page=wc-settings&tab=checkout&section=rm-pagbank#tab-pix'));
-                    break;
-                case 'rm-pagbank-boleto':
-                    wp_redirect(admin_url('admin.php?page=wc-settings&tab=checkout&section=rm-pagbank#tab-boleto'));
-                    break;
-            }
-        }
-    }
-    
+
+//    public static function redirectStandaloneConfigPage()
+//    {
+//        global $pagenow;
+//        if (isset($_GET['page']) && $_GET['page'] == 'wc-settings' && isset($_GET['tab']) && $_GET['tab'] == 'checkout'
+//            && isset($_GET['section'])) {
+//            switch ($_GET['section']) {
+//                case 'rm-pagbank-cc':
+//                    wp_redirect(
+//                        admin_url('admin.php?page=wc-settings&tab=checkout&section=rm-pagbank-cc')
+//                    );
+//                    break;
+//                case 'rm-pagbank-pix':
+//                    wp_redirect(admin_url('admin.php?page=wc-settings&tab=checkout&section=rm-pagbank-pix'));
+//                    break;
+//                case 'rm-pagbank-boleto':
+//                    wp_redirect(admin_url('admin.php?page=wc-settings&tab=checkout&section=rm-pagbank-boleto'));
+//                    break;
+//            }
+//        }
+//    }
+
     public static function removeOtherPaymentMethodsWhenRecurring()
     {
         // Check if WooCommerce is active
         if (!class_exists('WooCommerce')) {
             return;
         }
-        
+
         // if cart is recurring only show PagBank as payment method
         $recHelper = new Recurring();
         $isCartRecurring = $recHelper->isCartRecurring();
@@ -427,7 +552,7 @@ class Connect
     public static function checkPixOrderKeys()
     {
         $userId = get_current_user_id();
-        $isPixEnabled = Params::getConfig('pix_enabled') == 'yes';
+        $isPixEnabled = Params::getPixConfig('enabled') == 'yes';
 
         // Check if the notice has been dismissed for this user
         if (!$isPixEnabled || get_user_meta($userId, 'pagbank_dismiss_pix_order_keys_notice', true)) {
@@ -438,7 +563,7 @@ class Connect
 
         //enable meta query filter
         Functions::addMetaQueryFilter();
-        
+
         //get the pix key from the last pix order
         $lastPixOrder = wc_get_orders([
             'limit' => 1,
@@ -460,7 +585,7 @@ class Connect
         if (empty($lastPixOrder) || !isset($lastPixOrder[0]) || $lastPixOrder[0] instanceof WC_Order === false) {
             return;
         }
-        
+
         $pixKey = $lastPixOrder[0]->get_meta('pagbank_pix_qrcode_text');
         $validationFailed = Functions::isValidPixCode($pixKey) === false;
 
@@ -524,6 +649,18 @@ class Connect
         $response->data['meta_data'] = array_merge_recursive($response->data['meta_data'], $meta_array);
 
         return $response;
+    }
+
+    /**
+     * Adds order info to the admin order page by including the order info template
+     *
+     * @param $order
+     *
+     * @return void
+     * @noinspection PhpUnusedParameterInspection*/
+    public static function addPaymentInfoAdmin($order)
+    {
+        include_once WC_PAGSEGURO_CONNECT_BASE_DIR . '/src/templates/order-info.php';
     }
 
     private static function addPagBankMenu()

@@ -84,6 +84,62 @@ class Params
     }
 
     /**
+     * @param $key
+     * @param string $default
+     *
+     * @return mixed|string
+     */
+    public static function getCcConfig($key, string $default = '')
+    {
+        $settings = get_option('woocommerce_rm-pagbank-cc_settings');
+        if (isset($settings[$key])){
+            return $settings[$key];
+        }
+        return $default;
+    }
+
+    /**
+     * @param $key
+     * @param string $default
+     *
+     * @return mixed|string
+     */
+    public static function getPixConfig($key, string $default = '')
+    {
+        $settings = get_option('woocommerce_rm-pagbank-pix_settings');
+        if (isset($settings[$key])){
+            return $settings[$key];
+        }
+        return $default;
+    }
+
+    /**
+     * @param $key
+     * @param string $default
+     *
+     * @return mixed|string
+     */
+    public static function getBoletoConfig($key, string $default = '')
+    {
+        $settings = get_option('woocommerce_rm-pagbank-boleto_settings');
+        if (isset($settings[$key])){
+            return $settings[$key];
+        }
+        return $default;
+    }
+
+    /**
+     * @param $key
+     * @param string $default
+     *
+     * @return mixed|string
+     */
+    public static function getRecurringConfig($key, string $default = '')
+    {
+        return get_option('woocommerce_rm-pagbank-' . $key, $default);
+    }
+
+    /**
      * Gets the max allowed installments or false if no limit
 	 *
      * @return false|int
@@ -96,10 +152,10 @@ class Params
         }
         
         //returns false if cc_installments_options_limit_installments == no
-        if (self::getConfig('cc_installments_options_limit_installments', 'no') == 'no'){
+        if (self::getCcConfig('cc_installments_options_limit_installments', 'no') == 'no'){
             return false;
         }
-        return (int)self::getConfig('cc_installments_options_max_installments', 18);
+        return (int)self::getCcConfig('cc_installments_options_max_installments', 18);
     }
 
 	/**
@@ -112,7 +168,7 @@ class Params
 	 */
 	public static function getMaxInstallmentsNoInterest($orderTotal)
     {
-        $installment_option = self::getConfig('cc_installment_options', 'external');
+        $installment_option = self::getCcConfig('cc_installment_options', 'external');
         if ('external' == $installment_option){
             return '';
         }
@@ -122,11 +178,11 @@ class Params
         }
 
         if ('fixed' == $installment_option) {
-            return (int)self::getConfig('cc_installment_options_fixed', 3);
+            return (int)self::getCcConfig('cc_installment_options_fixed', 3);
         }
 
 //        if ('min_total' == $installment_option) {
-            $min_total = (int)self::getConfig('cc_installments_options_min_total', 50);
+            $min_total = (int)self::getCcConfig('cc_installments_options_min_total', 50);
             $min_total = max(5, $min_total); //avoiding blanks
             $installments = floor($orderTotal / $min_total);
             $installments = $installments == 1 ? 0 : $installments; //1 is not acceptable as a value by the api
@@ -287,7 +343,18 @@ class Params
 	 */
 	public static function getDiscountText($method): string
 	{
-        $discountConfig = self::getConfig($method . '_discount', 0);
+        $discountConfig = 0;
+        switch ($method){
+            case 'pix':
+                $discountConfig = self::getPixConfig('pix_discount', 0);
+                break;
+            case 'boleto':
+                $discountConfig = self::getBoletoConfig('boleto_discount', 0);
+                break;
+            case 'cc':
+                $discountConfig = self::getCcConfig('cc_discount', 0);
+                break;
+        }
         $discountType = self::getDiscountType($discountConfig);
         if ( ! $discountType || is_wc_endpoint_url('order-pay')) {
             return '';
@@ -343,9 +410,26 @@ class Params
         $recurring = $recurringHelper->isCartRecurring();
         
         if ($recurring){
-            return in_array($method, Params::getConfig('recurring_payments'));
+            return in_array($method, Params::getRecurringConfig('recurring_payments'));
         }
 
         return Params::getConfig($method . '_enabled') == 'yes';
+    }
+
+    public static function convertMinutesToHumanTime($minutes) {
+        if ($minutes < 60) {
+            return sprintf(_n('%d minuto', '%d minutos', intval($minutes), 'pagbank-connect'), $minutes);
+        } elseif ($minutes < 1440) {
+            $hours = floor($minutes / 60);
+            return sprintf(_n('%d hora', '%d horas', intval($hours), 'pagbank-connect'), $hours);
+        } elseif ($minutes < 43200) {
+            $days = floor($minutes / 1440);
+            return sprintf(_n('%d dia', '%d dias', intval($days), 'pagbank-connect'), $days);
+        } elseif ($minutes < 259200) {
+            $months = floor($minutes / 43200);
+            return sprintf(_n('%d mês', '%d meses', intval($months), 'pagbank-connect'), $months);
+        } else {
+            return sprintf(_n('%d mês', '%d meses', 6, 'pagbank-connect'), 6);
+        }
     }
 }

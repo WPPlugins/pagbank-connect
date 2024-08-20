@@ -23,7 +23,7 @@ class Recurring
 
     public function init()
     {
-        if (Params::getConfig('recurring_enabled') != 'yes') {
+        if (Params::getRecurringConfig('recurring_enabled') != 'yes') {
             return;
         }
 
@@ -48,7 +48,7 @@ class Recurring
         if ( ! wp_next_scheduled('rm_pagbank_cron_process_recurring_payments') ) {
             wp_schedule_event(
                 time(),
-                Params::getConfig('recurring_process_frequency', 'hourly'),
+                Params::getRecurringConfig('recurring_process_frequency', 'hourly'),
                 'rm_pagbank_cron_process_recurring_payments'
             );
         }
@@ -71,6 +71,27 @@ class Recurring
         add_action('woocommerce_cart_calculate_fees', [$this, 'addInitialFeeToCart'], 10, 1);
         add_action('woocommerce_before_calculate_totals', [$this, 'handleRecurringProductPrice'], 10, 1);
         add_filter('woocommerce_cart_needs_payment', [$this, 'enablePaymentInTrialOrder'], 10, 2);
+    }
+
+    public static function recurringSettingsFields($settings, $current_section)
+    {
+        if ( 'rm-pagbank-recurring-settings' !== $current_section ) {
+            return $settings;
+        }
+
+        $settings = include WC_PAGSEGURO_CONNECT_BASE_DIR.'/admin/views/settings/recurring-fields.php';
+
+        return $settings;
+    }
+
+    public static function recurringHeaderSettingsSection()
+    {
+        global $current_section;
+        if ( 'rm-pagbank-recurring-settings' !== $current_section ) {
+            return;
+        }
+
+        include WC_PAGSEGURO_CONNECT_BASE_DIR.'/admin/views/html-recurring-settings-page.php';
     }
     
     public function addInitialFeeToCart($cart)
@@ -692,11 +713,11 @@ class Recurring
                 break;
         }
 
-        if (!is_admin() && Params::getConfig('recurring_customer_can_cancel') === 'no') {
+        if (!is_admin() && Params::getRecurringConfig('recurring_customer_can_cancel') === 'no') {
             unset($actions['cancel']);
         }
 
-        if (!is_admin() && Params::getConfig('recurring_customer_can_pause') === 'no') {
+        if (!is_admin() && Params::getRecurringConfig('recurring_customer_can_pause') === 'no') {
             unset($actions['pause']);
         }
         

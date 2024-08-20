@@ -32,9 +32,9 @@ class Pix extends Common
 
         $amount = new Amount();
         $orderTotal = $this->order->get_total();
-        $discountExcludesShipping = Params::getConfig('pix_discount_excludes_shipping', false) == 'yes';
+        $discountExcludesShipping = Params::getPixConfig('pix_discount_excludes_shipping', false) == 'yes';
 
-        if (($discountConfig = Params::getConfig('pix_discount', 0)) && ! is_wc_endpoint_url('order-pay')) {
+        if (($discountConfig = Params::getPixConfig('pix_discount', 0)) && ! is_wc_endpoint_url('order-pay')) {
             $discount = Params::getDiscountValue($discountConfig, $this->order, $discountExcludesShipping);
             $this->order->set_discount_total(floatval($this->order->get_discount_total()) + $discount);
             $this->order->set_total($this->order->get_total() - $discount);
@@ -44,7 +44,7 @@ class Pix extends Common
         $amount->setValue(Params::convertToCents($orderTotal));
         $qr_code->setAmount($amount);
         //calculate expiry date based on current time + expiry days using ISO 8601 format
-        $qr_code->setExpirationDate(gmdate('c', strtotime('+' . Params::getConfig('pix_expiry_minutes', 1440) . 'minute')));
+        $qr_code->setExpirationDate(gmdate('c', strtotime('+' . Params::getPixConfig('pix_expiry_minutes', 1440) . 'minute')));
 
         $return['qr_codes'] = [$qr_code];
         return $return;
