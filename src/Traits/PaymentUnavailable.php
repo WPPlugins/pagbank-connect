@@ -43,6 +43,10 @@ trait PaymentUnavailable
      */
     public function paymentUnavailable(): bool
     {
+        if (is_admin()) {
+            return false;
+        }
+
         $total = Api::getOrderTotal();
         $total = Params::convertToCents($total);
         $isTotalLessThanOneReal = $total < 100;
@@ -51,7 +55,7 @@ trait PaymentUnavailable
         }
 
         $recHelper = new RecurringHelper();
-        if ($recHelper->isCartRecurring()) {
+        if ($recHelper->isCartRecurring() || is_wc_endpoint_url('add-payment-method')) {
             return false;
         }
 
